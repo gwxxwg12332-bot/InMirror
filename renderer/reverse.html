@@ -1,0 +1,858 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="data:,">
+<title>映屏 · 反向投屏</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; background: #000; color: #f2f0e8; overflow: hidden;
+    overscroll-behavior: none; touch-action: none; user-select: none; -webkit-user-select: none;
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  #stage { position: fixed; inset: 0; background: #000; }
+  #screen { position: absolute; display: block; background: #000; left: 0; top: 0; width: 100%; height: 100%; }
+
+  #topbar {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+    background: linear-gradient(rgba(0, 0, 0, .62), rgba(0, 0, 0, 0)); pointer-events: none; transition: opacity .35s;
+  }
+  #topbar.dim { opacity: 0; }
+  #topbar .status {
+    display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 1; padding: 7px 12px; border-radius: 999px;
+    background: rgba(20, 22, 20, .72); border: 1px solid rgba(255, 255, 255, .08); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    max-width: 72vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: #e0a13a; box-shadow: 0 0 0 3px rgba(224, 161, 58, .18); }
+  .dot.on { background: #c6f36b; box-shadow: 0 0 0 3px rgba(198, 243, 107, .18); }
+  .top-btn {
+    pointer-events: auto; appearance: none; border: 1px solid rgba(255, 255, 255, .12); background: rgba(20, 22, 20, .72); color: #f2f0e8;
+    font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 999px; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+    touch-action: manipulation;
+  }
+  .top-btn:active { background: rgba(44, 51, 44, .9); }
+
+  #hint {
+    position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); z-index: 25; transform: translateX(-50%) translateY(8px);
+    background: rgba(20, 22, 20, .88); border: 1px solid rgba(255, 255, 255, .1); padding: 9px 15px; border-radius: 999px;
+    font-size: 13px; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s;
+  }
+  #hint.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  #menu-btn {
+    position: fixed; right: calc(14px + env(safe-area-inset-right)); bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 30;
+    width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: rgba(20, 22, 20, .78); color: #f2f0e8; border: 1px solid rgba(255, 255, 255, .12);
+    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); transition: opacity .35s; touch-action: manipulation;
+  }
+  #menu-btn.dim { opacity: .32; }
+  #menu-btn:active { background: rgba(44, 51, 44, .95); }
+
+  #backdrop { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, .45); }
+  #panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 50; background: #151815; border-top: 1px solid rgba(255, 255, 255, .08);
+    border-radius: 18px 18px 0 0; padding: 14px calc(14px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    transform: translateY(104%); transition: transform .18s ease-out; max-height: 82vh; overflow-y: auto; touch-action: pan-y;
+    box-shadow: 0 -18px 40px rgba(0, 0, 0, .5);
+  }
+  #panel.open { transform: translateY(0); }
+  #panel[hidden], #backdrop[hidden] { display: none; }
+  .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .panel-head strong { font-size: 15px; flex: none; }
+  .panel-head-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .panel-tip { font-size: 12px; color: #9aa39a; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mini-btn {
+    appearance: none; flex: none; border: 1px solid rgba(255, 255, 255, .14); background: #1f231f; color: #f2f0e8;
+    font-size: 12px; font-weight: 600; padding: 6px 11px; border-radius: 999px; touch-action: manipulation; font-family: inherit;
+  }
+  .mini-btn.on { background: #c6f36b; color: #151815; border-color: #c6f36b; }
+  .mini-btn:active { background: #2c332c; }
+  .mini-btn.on:active { background: #b4e05c; }
+  .grid.edit .key { opacity: .5; border-style: dashed; position: relative; }
+  .grid.edit .key::after {
+    content: '×'; position: absolute; top: -7px; right: -5px; width: 19px; height: 19px; border-radius: 50%;
+    background: #e0564b; color: #fff; font-size: 13px; font-weight: 700; line-height: 19px; text-align: center;
+  }
+  .opt-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 12.5px; color: #c9d0c9; }
+  .seg { display: flex; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; overflow: hidden; flex: none; }
+  .seg button {
+    appearance: none; border: 0; border-right: 1px solid rgba(255, 255, 255, .08); background: #1f231f; color: #c9d0c9;
+    font-size: 12px; padding: 7px 9px; font-family: inherit; touch-action: manipulation; white-space: nowrap;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: #c6f36b; color: #151815; font-weight: 700; }
+  .catalog { display: none; margin-top: 4px; }
+  .catalog.show { display: block; }
+  .cat-title { margin: 10px 0 6px; font-size: 12px; color: #9aa39a; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    appearance: none; border: 1px solid rgba(255, 255, 255, .14); background: #1f231f; color: #f2f0e8;
+    font-size: 12.5px; padding: 7px 10px; border-radius: 9px; font-family: inherit; touch-action: manipulation; min-width: 38px;
+  }
+  .chip.used { opacity: .32; }
+  .chip:active { background: #2c332c; }
+  .custom-foot { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .custom-foot[hidden] { display: none; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .key {
+    appearance: none; border: 1px solid rgba(255, 255, 255, .12); background: #1f231f; color: #f2f0e8; font-size: 15px; font-weight: 600;
+    padding: 12px 6px; border-radius: 12px; min-height: 46px; touch-action: manipulation; font-family: inherit; line-height: 1.2;
+  }
+  .key:active, .key.flash { background: #2c332c; transform: scale(.97); }
+  .key.active { background: #c6f36b; color: #151815; border-color: #c6f36b; }
+  .key.wide { grid-column: span 2; }
+  .key.primary { background: #c6f36b; color: #151815; border-color: #c6f36b; }
+  .text-row { display: flex; gap: 8px; margin-top: 10px; }
+  .text-row input {
+    flex: 1; min-width: 0; background: #0f120f; border: 1px solid rgba(255, 255, 255, .14); color: #f2f0e8; border-radius: 12px;
+    padding: 12px; font-size: 16px; outline: none; touch-action: manipulation; user-select: text; -webkit-user-select: text; font-family: inherit;
+  }
+  .text-row input:focus { border-color: #c6f36b; }
+  .text-row .key { flex: none; padding-left: 18px; padding-right: 18px; }
+  .panel-foot { margin-top: 10px; font-size: 12px; color: #8a938a; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="screen" width="16" height="9"></canvas></div>
+
+<div id="topbar">
+  <div class="status"><span id="dot" class="dot"></span><span id="status-text">正在连接电脑…</span></div>
+  <button id="btn-full" class="top-btn" type="button">全屏</button>
+</div>
+
+<div id="hint">轻点 = 左键 · 长按 / 双指轻点 = 右键 · 双指上下滑 = 滚轮（工具栏可自定义）</div>
+
+<button id="menu-btn" type="button" aria-label="打开工具栏">
+  <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+</button>
+
+<div id="backdrop" hidden></div>
+<div id="panel" hidden>
+  <div class="panel-head"><strong>工具栏</strong><div class="panel-head-right"><span class="panel-tip" id="panel-tip">轻点画面即可推进对话</span><button type="button" class="mini-btn" id="custom-btn">自定义</button></div></div>
+  <div class="grid" id="key-grid"></div>
+  <button type="button" class="key wide" id="mode-btn" style="width:100%;margin-top:8px">模式：直接点击</button>
+  <div class="opt-row"><span>双指上下滑</span><div class="seg" id="swipe-seg">
+    <button type="button" data-swipe="invert" class="on">下滑前进</button>
+    <button type="button" data-swipe="normal">下滑后退</button>
+    <button type="button" data-swipe="off">关闭</button>
+  </div></div>
+  <div class="catalog" id="catalog"></div>
+  <div class="custom-foot" id="custom-foot" hidden><button type="button" class="mini-btn" id="reset-keys-btn">恢复默认按键</button><span class="panel-tip">编辑中：点上方按钮删除，点下方按键添加</span></div>
+  <form id="text-form" class="text-row" autocomplete="off">
+    <input id="text-input" type="text" placeholder="输入文字发到电脑（如角色名）" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+    <button type="submit" class="key primary">发送</button>
+  </form>
+  <div class="panel-foot">直接点击：点哪里，鼠标就到哪里并左键点击。<br>触控板：滑动移动鼠标，轻点左键，适合精确点选项。<br>双指上下滑默认「下滑前进（滚轮↓）、上滑后退（滚轮↑）」，可在上方切换方向或关闭；若浏览器把双指手势当成返回，请关闭本项或改用 Chrome / Edge。</div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var stage = document.getElementById('stage');
+  var canvas = document.getElementById('screen');
+  var ctx = canvas.getContext('2d', { alpha: false });
+  var dot = document.getElementById('dot');
+  var statusText = document.getElementById('status-text');
+  var topbar = document.getElementById('topbar');
+  var hint = document.getElementById('hint');
+  var menuBtn = document.getElementById('menu-btn');
+  var panel = document.getElementById('panel');
+  var backdrop = document.getElementById('backdrop');
+  var keyGrid = document.getElementById('key-grid');
+  var customBtn = document.getElementById('custom-btn');
+  var catalog = document.getElementById('catalog');
+  var customFoot = document.getElementById('custom-foot');
+  var swipeSeg = document.getElementById('swipe-seg');
+  var resetKeysBtn = document.getElementById('reset-keys-btn');
+  var panelTip = document.getElementById('panel-tip');
+  var textForm = document.getElementById('text-form');
+  var textInput = document.getElementById('text-input');
+  var btnFull = document.getElementById('btn-full');
+
+  var ws = null;
+  var connected = false;
+  var reconnectDelay = 800;
+  var mode = 'direct';
+  var gesture = null;
+  var viewRect = { left: 0, top: 0, w: 1, h: 1 };
+  var latestBlob = null;
+  var decoding = false;
+  var frames = 0;
+  var frameStamp = 0;
+  var lastStatAt = 0;
+  var fpsShown = 0;
+  var sizeShown = '';
+  var held = {};
+  var hintShown = false;
+
+  var LONG_PRESS_MS = 460;
+  var TAP_SLOP = 12;
+  var WHEEL_STEP = 38;
+  var PAD_GAIN = 1.5;
+
+  var swipeMode = 'invert';
+  var editMode = false;
+
+  var DEFAULT_LAYOUT = [
+    { type: 'rclick', label: '右键' },
+    { type: 'tap', name: 'enter', label: '回车' },
+    { type: 'tap', name: 'space', label: '空格' },
+    { type: 'tap', name: 'esc', label: 'Esc' },
+    { type: 'tap', name: 'tab', label: 'Tab' },
+    { type: 'tap', name: 'f', label: 'F' },
+    { type: 'tap', name: 'up', label: '↑' },
+    { type: 'tap', name: 'down', label: '↓' },
+    { type: 'wheel', delta: 120, label: '滚轮 ↑' },
+    { type: 'wheel', delta: -120, label: '滚轮 ↓' },
+    { type: 'tap', name: 'pageup', label: 'PgUp' },
+    { type: 'tap', name: 'pagedown', label: 'PgDn' },
+    { type: 'hold', name: 'ctrl', label: 'Ctrl 快进', wide: true }
+  ];
+
+  var CATALOG = [
+    { title: '常用', items: [
+      { type: 'rclick', label: '右键' },
+      { type: 'tap', name: 'enter', label: '回车' },
+      { type: 'tap', name: 'space', label: '空格' },
+      { type: 'tap', name: 'esc', label: 'Esc' },
+      { type: 'tap', name: 'tab', label: 'Tab' },
+      { type: 'tap', name: 'backspace', label: '退格' },
+      { type: 'tap', name: 'delete', label: 'Del' },
+      { type: 'tap', name: 'insert', label: 'Ins' },
+      { type: 'tap', name: 'up', label: '↑' },
+      { type: 'tap', name: 'down', label: '↓' },
+      { type: 'tap', name: 'left', label: '←' },
+      { type: 'tap', name: 'right', label: '→' },
+      { type: 'tap', name: 'pageup', label: 'PgUp' },
+      { type: 'tap', name: 'pagedown', label: 'PgDn' },
+      { type: 'tap', name: 'home', label: 'Home' },
+      { type: 'tap', name: 'end', label: 'End' },
+      { type: 'tap', name: 'f', label: 'F' },
+      { type: 'wheel', delta: 120, label: '滚轮 ↑' },
+      { type: 'wheel', delta: -120, label: '滚轮 ↓' }
+    ] },
+    { title: '按住（开关）', items: [
+      { type: 'hold', name: 'ctrl', label: 'Ctrl 按住' },
+      { type: 'hold', name: 'shift', label: 'Shift 按住' },
+      { type: 'hold', name: 'alt', label: 'Alt 按住' },
+      { type: 'hold', name: 'f', label: 'F 按住' }
+    ] },
+    { title: '字母', items: 'abcdefghijklmnopqrstuvwxyz'.split('').map(function (ch) {
+      return { type: 'tap', name: ch, label: ch.toUpperCase() };
+    }) },
+    { title: '数字', items: '1234567890'.split('').map(function (ch) {
+      return { type: 'tap', name: ch, label: ch };
+    }) },
+    { title: '功能键', items: (function () {
+      var arr = [];
+      for (var i = 1; i <= 12; i += 1) arr.push({ type: 'tap', name: 'f' + i, label: 'F' + i });
+      return arr;
+    })() },
+    { title: '符号', items: [
+      { type: 'tap', name: 'minus', label: '-' },
+      { type: 'tap', name: 'equal', label: '=' },
+      { type: 'tap', name: 'comma', label: ',' },
+      { type: 'tap', name: 'period', label: '.' },
+      { type: 'tap', name: 'slash', label: '/' },
+      { type: 'tap', name: 'semicolon', label: ';' },
+      { type: 'tap', name: 'quote', label: "'" },
+      { type: 'tap', name: 'bracketleft', label: '[' },
+      { type: 'tap', name: 'bracketright', label: ']' },
+      { type: 'tap', name: 'backslash', label: '\\' },
+      { type: 'tap', name: 'grave', label: '`' }
+    ] }
+  ];
+
+  try {
+    var saved = localStorage.getItem('inmirror-reverse-mode');
+    if (saved === 'pad' || saved === 'direct') mode = saved;
+    var savedSwipe = localStorage.getItem('inmirror-reverse-swipe');
+    if (savedSwipe === 'invert' || savedSwipe === 'normal' || savedSwipe === 'off') swipeMode = savedSwipe;
+  } catch (err) { /* ignore */ }
+
+  function escHtml(text) {
+    return String(text == null ? '' : text).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function cloneLayout(list) {
+    return list.map(function (it) { return Object.assign({}, it); });
+  }
+
+  function itemKey(it) {
+    if (it.type === 'wheel') return 'wheel:' + (Number(it.delta) > 0 ? 'up' : 'down');
+    if (it.type === 'rclick') return 'rclick';
+    return it.type + ':' + (it.name || '');
+  }
+
+  function cleanLayout(arr) {
+    if (!Array.isArray(arr)) return null;
+    var out = [];
+    var seen = {};
+    arr.forEach(function (it) {
+      if (!it || typeof it !== 'object') return;
+      var type = it.type;
+      if (type !== 'tap' && type !== 'hold' && type !== 'wheel' && type !== 'rclick') return;
+      var item = { type: type, label: String(it.label == null ? '' : it.label).slice(0, 12) };
+      if (type === 'tap' || type === 'hold') {
+        if (typeof it.name !== 'string' || !/^[a-z0-9]{1,12}$/.test(it.name)) return;
+        item.name = it.name;
+        if (type === 'hold') item.wide = true;
+      } else if (type === 'wheel') {
+        item.delta = Number(it.delta) > 0 ? 120 : -120;
+      }
+      if (it.wide && type !== 'wheel') item.wide = true;
+      if (!item.label) return;
+      var k = itemKey(item);
+      if (seen[k]) return;
+      seen[k] = true;
+      out.push(item);
+    });
+    return out.length ? out : null;
+  }
+
+  function loadLayout() {
+    try {
+      var raw = localStorage.getItem('inmirror-reverse-keys');
+      if (raw) {
+        var parsed = cleanLayout(JSON.parse(raw));
+        if (parsed) return parsed;
+      }
+    } catch (err) { /* ignore */ }
+    return cloneLayout(DEFAULT_LAYOUT);
+  }
+
+  var layout = loadLayout();
+
+  function saveLayout() {
+    try { localStorage.setItem('inmirror-reverse-keys', JSON.stringify(layout)); } catch (err) { /* ignore */ }
+  }
+
+  function vibrate(ms) {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (err) { /* ignore */ }
+  }
+
+  function send(obj) {
+    if (ws && ws.readyState === 1) {
+      try { ws.send(JSON.stringify(obj)); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function setStatus(text, ok) {
+    if (statusText.textContent !== text) statusText.textContent = text;
+    dot.classList.toggle('on', !!ok);
+  }
+
+  function fitCanvas() {
+    var vw = stage.clientWidth || window.innerWidth;
+    var vh = stage.clientHeight || window.innerHeight;
+    var iw = canvas.width || 16;
+    var ih = canvas.height || 9;
+    var scale = Math.min(vw / iw, vh / ih);
+    var w = Math.max(1, Math.floor(iw * scale));
+    var h = Math.max(1, Math.floor(ih * scale));
+    var left = Math.floor((vw - w) / 2);
+    var top = Math.floor((vh - h) / 2);
+    canvas.style.left = left + 'px';
+    canvas.style.top = top + 'px';
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    viewRect = { left: left, top: top, w: w, h: h };
+  }
+
+  function decodeFrame(blob) {
+    if (window.createImageBitmap) return createImageBitmap(blob);
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(blob);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function (e) { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
+    });
+  }
+
+  function showHintOnce() {
+    if (hintShown) return;
+    hintShown = true;
+    hint.classList.add('show');
+    setTimeout(function () { hint.classList.remove('show'); }, 6500);
+  }
+
+  function pump() {
+    if (decoding || !latestBlob) return;
+    decoding = true;
+    var blob = latestBlob;
+    latestBlob = null;
+    decodeFrame(blob).then(function (img) {
+      var w = img.width;
+      var h = img.height;
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        fitCanvas();
+        sizeShown = w + '×' + h;
+      }
+      ctx.drawImage(img, 0, 0);
+      if (img.close) img.close();
+      frames += 1;
+      frameStamp = performance.now();
+      showHintOnce();
+    }).catch(function () { /* ignore bad frame */ }).then(function () {
+      decoding = false;
+      if (latestBlob) pump();
+    });
+  }
+
+  function connect() {
+    setStatus('正在连接电脑…', false);
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    var sock;
+    try {
+      sock = new WebSocket(proto + location.host + '/ws');
+    } catch (err) {
+      setTimeout(connect, 1500);
+      return;
+    }
+    ws = sock;
+    sock.binaryType = 'blob';
+    sock.onopen = function () {
+      connected = true;
+      reconnectDelay = 800;
+      lastStatAt = performance.now();
+      frames = 0;
+      setStatus('已连接', true);
+    };
+    sock.onmessage = function (ev) {
+      if (typeof ev.data === 'string') return;
+      latestBlob = ev.data;
+      pump();
+    };
+    sock.onclose = function () {
+      if (ws !== sock) return;
+      connected = false;
+      releaseLocalHeld();
+      setStatus('连接已断开，正在重连…', false);
+      setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(5000, Math.round(reconnectDelay * 1.6));
+    };
+    sock.onerror = function () {
+      try { sock.close(); } catch (err) { /* ignore */ }
+    };
+  }
+
+  function releaseLocalHeld() {
+    Object.keys(held).forEach(function (name) {
+      held[name] = false;
+      var btn = panel.querySelector('[data-hold="' + name + '"]');
+      if (btn) btn.classList.remove('active');
+    });
+  }
+
+  function norm(clientX, clientY) {
+    var r = viewRect;
+    return {
+      x: Math.min(1, Math.max(0, (clientX - r.left) / r.w)),
+      y: Math.min(1, Math.max(0, (clientY - r.top) / r.h))
+    };
+  }
+
+  /* ------------------------------ touch ------------------------------ */
+
+  stage.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    wake();
+    var touches = e.touches;
+    if (touches.length === 1) {
+      if (gesture) {
+        if (gesture.timer) clearTimeout(gesture.timer);
+        if (gesture.type === 'two' || gesture.type === 'ignore') {
+          gesture = { type: 'ignore' };
+          return;
+        }
+      }
+      var t = touches[0];
+      var p = norm(t.clientX, t.clientY);
+      var g = {
+        type: 'single',
+        sx: p.x,
+        sy: p.y,
+        px: t.clientX,
+        py: t.clientY,
+        t0: performance.now(),
+        moved: false,
+        longFired: false,
+        timer: 0
+      };
+      g.timer = setTimeout(function () {
+        if (gesture !== g || g.moved || g.longFired) return;
+        g.longFired = true;
+        vibrate(12);
+        if (mode === 'direct') send({ t: 'click', x: g.sx, y: g.sy, b: 'right' });
+        else send({ t: 'click', b: 'right' });
+      }, LONG_PRESS_MS);
+      gesture = g;
+    } else if (touches.length === 2) {
+      if (gesture && gesture.timer) clearTimeout(gesture.timer);
+      var a = touches[0];
+      var b = touches[1];
+      gesture = {
+        type: 'two',
+        t0: performance.now(),
+        moved: false,
+        scrolled: false,
+        lastY: (a.clientY + b.clientY) / 2,
+        lastX: (a.clientX + b.clientX) / 2,
+        acc: 0
+      };
+    } else if (touches.length >= 3) {
+      if (gesture && gesture.timer) clearTimeout(gesture.timer);
+      gesture = { type: 'ignore' };
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    var g = gesture;
+    if (!g) return;
+    var touches = e.touches;
+    if (g.type === 'single' && touches.length === 1) {
+      var t = touches[0];
+      var r = viewRect;
+      var sx = g.sx * r.w + r.left;
+      var sy = g.sy * r.h + r.top;
+      if (Math.hypot(t.clientX - sx, t.clientY - sy) > TAP_SLOP) g.moved = true;
+      var dx = t.clientX - g.px;
+      var dy = t.clientY - g.py;
+      if (mode === 'pad' && (dx !== 0 || dy !== 0)) {
+        g.moved = true;
+        send({ t: 'rmove', dx: (dx / r.w) * PAD_GAIN, dy: (dy / r.h) * PAD_GAIN });
+      }
+      g.px = t.clientX;
+      g.py = t.clientY;
+    } else if (g.type === 'two' && touches.length >= 2) {
+      var a = touches[0];
+      var b = touches[1];
+      var y = (a.clientY + b.clientY) / 2;
+      var x = (a.clientX + b.clientX) / 2;
+      var ddy = y - g.lastY;
+      var ddx = x - g.lastX;
+      g.lastY = y;
+      g.lastX = x;
+      if (Math.abs(ddy) > 2 || Math.abs(ddx) > 2) g.moved = true;
+      if (swipeMode !== 'off') {
+        g.acc += (swipeMode === 'invert' ? -ddy : ddy);
+        while (g.acc >= WHEEL_STEP) {
+          send({ t: 'wheel', delta: 120 });
+          g.acc -= WHEEL_STEP;
+          g.scrolled = true;
+        }
+        while (g.acc <= -WHEEL_STEP) {
+          send({ t: 'wheel', delta: -120 });
+          g.acc += WHEEL_STEP;
+          g.scrolled = true;
+        }
+      }
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchend', function (e) {
+    e.preventDefault();
+    var g = gesture;
+    if (!g) return;
+    var remaining = e.touches.length;
+    if (g.type === 'single') {
+      if (g.timer) clearTimeout(g.timer);
+      if (remaining === 0) {
+        var dur = performance.now() - g.t0;
+        if (!g.moved && !g.longFired && dur < LONG_PRESS_MS + 100) {
+          vibrate(8);
+          if (mode === 'direct') send({ t: 'click', x: g.sx, y: g.sy, b: 'left' });
+          else send({ t: 'click', b: 'left' });
+        }
+        gesture = null;
+      }
+    } else if (g.type === 'two') {
+      if (remaining === 0) {
+        var dur2 = performance.now() - g.t0;
+        if (!g.moved && !g.scrolled && dur2 < 430) {
+          vibrate(12);
+          var ct = e.changedTouches && e.changedTouches[0];
+          if (mode === 'direct' && ct) {
+            var p = norm(ct.clientX, ct.clientY);
+            send({ t: 'click', x: p.x, y: p.y, b: 'right' });
+          } else {
+            send({ t: 'click', b: 'right' });
+          }
+        }
+        gesture = null;
+      }
+    } else if (g.type === 'ignore' && remaining === 0) {
+      gesture = null;
+    }
+  }, { passive: false });
+
+  stage.addEventListener('touchcancel', function () {
+    if (gesture && gesture.timer) clearTimeout(gesture.timer);
+    gesture = null;
+  });
+
+  /* ----------------------------- chrome ------------------------------ */
+
+  var wakeTimer = 0;
+  function wake() {
+    topbar.classList.remove('dim');
+    menuBtn.classList.remove('dim');
+    clearTimeout(wakeTimer);
+    wakeTimer = setTimeout(function () {
+      if (!panel.hidden) return;
+      topbar.classList.add('dim');
+      menuBtn.classList.add('dim');
+    }, 4200);
+  }
+  wake();
+  hint.addEventListener('click', function () { hint.classList.remove('show'); });
+
+  function openPanel() {
+    panel.hidden = false;
+    backdrop.hidden = false;
+    requestAnimationFrame(function () { panel.classList.add('open'); });
+    menuBtn.classList.remove('dim');
+    topbar.classList.remove('dim');
+  }
+  function closePanel() {
+    panel.classList.remove('open');
+    backdrop.hidden = true;
+    setTimeout(function () {
+      if (!panel.classList.contains('open')) panel.hidden = true;
+    }, 190);
+    wake();
+  }
+  menuBtn.addEventListener('click', function () {
+    wake();
+    if (panel.hidden) openPanel(); else closePanel();
+  });
+  backdrop.addEventListener('click', closePanel);
+
+  function runItem(item, btn) {
+    if (item.type === 'tap') {
+      send({ t: 'key', name: item.name });
+      vibrate(6);
+      btn.classList.add('flash');
+      setTimeout(function () { btn.classList.remove('flash'); }, 140);
+    } else if (item.type === 'rclick') {
+      send({ t: 'click', b: 'right' });
+      vibrate(6);
+      btn.classList.add('flash');
+      setTimeout(function () { btn.classList.remove('flash'); }, 140);
+    } else if (item.type === 'wheel') {
+      send({ t: 'wheel', delta: item.delta });
+      vibrate(6);
+    } else if (item.type === 'hold') {
+      held[item.name] = !held[item.name];
+      send({ t: held[item.name] ? 'keydown' : 'keyup', name: item.name });
+      btn.classList.toggle('active', !!held[item.name]);
+      vibrate(8);
+    }
+  }
+
+  function renderKeys() {
+    var html = '';
+    layout.forEach(function (item, idx) {
+      var cls = 'key' + (item.wide ? ' wide' : '');
+      var holdAttr = item.type === 'hold' ? ' data-hold="' + escHtml(item.name) + '"' : '';
+      var active = item.type === 'hold' && held[item.name] ? ' active' : '';
+      html += '<button type="button" class="' + cls + active + '" data-idx="' + idx + '"' + holdAttr + '>' + escHtml(item.label) + '</button>';
+    });
+    keyGrid.innerHTML = html;
+    keyGrid.classList.toggle('edit', editMode);
+    renderMode();
+  }
+
+  function renderCatalog() {
+    if (!catalog.classList.contains('show')) return;
+    var used = {};
+    layout.forEach(function (it) { used[itemKey(it)] = true; });
+    var html = '';
+    CATALOG.forEach(function (group) {
+      html += '<div class="cat-title">' + escHtml(group.title) + '</div><div class="chips">';
+      group.items.forEach(function (it) {
+        var k = itemKey(it);
+        html += '<button type="button" class="chip' + (used[k] ? ' used' : '') + '" data-cat="' + escHtml(k) + '">' + escHtml(it.label) + '</button>';
+      });
+      html += '</div>';
+    });
+    catalog.innerHTML = html;
+  }
+
+  function findCatalogItem(key) {
+    for (var i = 0; i < CATALOG.length; i += 1) {
+      var items = CATALOG[i].items;
+      for (var j = 0; j < items.length; j += 1) {
+        if (itemKey(items[j]) === key) return items[j];
+      }
+    }
+    return null;
+  }
+
+  function setEditMode(on) {
+    editMode = !!on;
+    customBtn.classList.toggle('on', editMode);
+    customBtn.textContent = editMode ? '完成' : '自定义';
+    catalog.classList.toggle('show', editMode);
+    customFoot.hidden = !editMode;
+    panelTip.textContent = editMode ? '点上方按钮可删除，点下方按键可添加' : '轻点画面即可推进对话';
+    renderKeys();
+    renderCatalog();
+  }
+
+  keyGrid.addEventListener('click', function (e) {
+    var btn = e.target.closest('button');
+    if (!btn) return;
+    wake();
+    if (btn.id === 'mode-btn') { toggleMode(); return; }
+    var idx = Number(btn.dataset.idx);
+    var item = layout[idx];
+    if (!item) return;
+    if (editMode) {
+      if (item.type === 'hold' && held[item.name]) {
+        held[item.name] = false;
+        send({ t: 'keyup', name: item.name });
+      }
+      layout.splice(idx, 1);
+      saveLayout();
+      renderKeys();
+      renderCatalog();
+      vibrate(8);
+      return;
+    }
+    runItem(item, btn);
+  });
+
+  customBtn.addEventListener('click', function () {
+    wake();
+    setEditMode(!editMode);
+    vibrate(8);
+  });
+
+  catalog.addEventListener('click', function (e) {
+    var chip = e.target.closest('button');
+    if (!chip || !chip.dataset.cat) return;
+    wake();
+    var src = findCatalogItem(chip.dataset.cat);
+    if (!src) return;
+    var exists = layout.some(function (it) { return itemKey(it) === chip.dataset.cat; });
+    if (exists) { vibrate(6); return; }
+    var item = Object.assign({}, src);
+    if (item.type === 'hold') item.wide = true;
+    layout.push(item);
+    saveLayout();
+    renderKeys();
+    renderCatalog();
+    vibrate(8);
+  });
+
+  resetKeysBtn.addEventListener('click', function () {
+    wake();
+    layout = cloneLayout(DEFAULT_LAYOUT);
+    saveLayout();
+    renderKeys();
+    renderCatalog();
+    vibrate(8);
+  });
+
+  function renderSwipeSeg() {
+    var btns = swipeSeg.querySelectorAll('button');
+    for (var i = 0; i < btns.length; i += 1) {
+      btns[i].classList.toggle('on', btns[i].dataset.swipe === swipeMode);
+    }
+  }
+  swipeSeg.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b || !b.dataset.swipe) return;
+    wake();
+    swipeMode = b.dataset.swipe;
+    try { localStorage.setItem('inmirror-reverse-swipe', swipeMode); } catch (err) { /* ignore */ }
+    renderSwipeSeg();
+    vibrate(8);
+  });
+
+  function toggleMode() {
+    mode = mode === 'direct' ? 'pad' : 'direct';
+    try { localStorage.setItem('inmirror-reverse-mode', mode); } catch (err) { /* ignore */ }
+    renderMode();
+    vibrate(8);
+  }
+
+  function renderMode() {
+    var btn = document.getElementById('mode-btn');
+    if (btn) btn.textContent = mode === 'direct' ? '模式：直接点击（点哪点哪）' : '模式：触控板（滑动移鼠标）';
+  }
+
+  textForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var val = textInput.value;
+    if (!val) return;
+    send({ t: 'text', text: val });
+    textInput.value = '';
+    textInput.blur();
+    vibrate(8);
+  });
+
+  btnFull.addEventListener('click', function () {
+    wake();
+    try {
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+      } else if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(function () {});
+      }
+    } catch (err) { /* ignore */ }
+  });
+
+  var wakeLock = null;
+  function keepAwake() {
+    if (!('wakeLock' in navigator) || !navigator.wakeLock) return;
+    navigator.wakeLock.request('screen').then(function (lock) {
+      wakeLock = lock;
+      lock.addEventListener('release', function () { wakeLock = null; });
+    }).catch(function () { /* needs HTTPS on most phones */ });
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && !wakeLock) keepAwake();
+  });
+
+  window.addEventListener('resize', fitCanvas);
+  window.addEventListener('orientationchange', function () { setTimeout(fitCanvas, 120); });
+
+  setInterval(function () {
+    if (!connected) return;
+    var now = performance.now();
+    if (now - frameStamp > 2500) {
+      fpsShown = 0;
+    } else if (now - lastStatAt >= 1000) {
+      fpsShown = Math.round((frames * 1000) / (now - lastStatAt));
+      frames = 0;
+      lastStatAt = now;
+    }
+    setStatus('已连接' + (sizeShown ? ' · ' + sizeShown : '') + (fpsShown ? ' · ' + fpsShown + ' fps' : ''), true);
+  }, 1000);
+
+  fitCanvas();
+  renderKeys();
+  renderSwipeSeg();
+  keepAwake();
+  connect();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">映屏去广告助手</string>
+    <string name="service_label">映屏去广告助手</string>
+    <string name="service_desc">自动点击阅读类应用（番茄小说等）里的开屏、插屏广告「跳过 / 关闭广告」按钮，不读取、不上传任何内容。</string>
+    <string name="service_summary">自动跳过番茄小说等阅读应用的开屏与插屏广告</string>
+</resources>

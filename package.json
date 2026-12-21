@@ -1,0 +1,74 @@
+{
+  "name": "inmirror",
+  "version": "1.0.0",
+  "description": "映屏 InMirror - 基于 scrcpy 的 Android 手机投屏与设备管理桌面端",
+  "main": "src/main.js",
+  "author": "InMirror",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "demo": "cross-env INMIRROR_DEMO=1 electron .",
+    "pack": "electron-builder --win dir",
+    "dist": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "@koromix/koffi-win32-x64": "^3.5.1",
+    "adm-zip": "^0.5.16",
+    "koffi": "^3.5.1"
+  },
+  "devDependencies": {
+    "cross-env": "^7.0.3",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "playwright-core": "^1.66.1",
+    "png-to-ico": "^2.1.8",
+    "sharp": "^0.34.4"
+  },
+  "build": {
+    "appId": "com.inmirror.desktop",
+    "productName": "InMirror",
+    "copyright": "Copyright © 2026 InMirror",
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "renderer/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/koffi/**/*",
+      "node_modules/@koromix/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "resources/scrcpy",
+        "to": "scrcpy",
+        "filter": [
+          "**/*",
+          "!scrcpy.zip"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "InMirror-${version}-${arch}.${ext}"
+    },
+    "portable": {
+      "artifactName": "InMirror-${version}-portable.exe"
+    }
+  }
+}
