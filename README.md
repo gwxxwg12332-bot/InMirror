@@ -35,6 +35,8 @@
 
 ## 快速开始
 
+项目地址：[github.com/gwxxwg12332-bot/InMirror](https://github.com/gwxxwg12332-bot/InMirror)
+
 ### 直接运行
 
 - **免安装单文件版**：双击项目根目录的 `InMirror-1.0.0-portable.exe`（首次启动会解压到临时目录，稍等片刻）。
